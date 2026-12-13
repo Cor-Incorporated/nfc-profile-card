@@ -113,7 +113,7 @@ The project follows Next.js 14 App Router conventions with the following planned
 
 ### OCR Functionality
 
-- Uses Google Gemini API with model fallback (gemini-3.1-flash-lite-preview → gemini-2.5-flash)
+- Uses Google Gemini API with model fallback (gemini-4-hydrogen → gemini-2.5-flash)
 - Extracts name (first/middle/last), company, title, phone, email, address
 - Converts scanned data to VCard format
 - Immediate data deletion after processing for privacy

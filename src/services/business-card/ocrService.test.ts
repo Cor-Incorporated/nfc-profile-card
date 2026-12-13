@@ -68,7 +68,67 @@ describe("processBusinessCardImage Gemini model selection", () => {
 
     expect(result.success).toBe(true);
     expect(getGenerativeModelMock).toHaveBeenCalledWith({
-      model: "gemini-3.1-flash-lite-preview",
+      model: "gemini-4-hydrogen",
+    });
+  });
+
+  it("binds the effective model to the same request that carries the synthetic image", async () => {
+    // Synthetic 1x1 transparent PNG fixture - contains no business card data.
+    const syntheticImage = Buffer.from(
+      "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6360000002000100ffff03000006000557bfabd40000000049454e44ae426082",
+      "hex",
+    ).toString("base64");
+    const { processBusinessCardImage } = await loadOcrService();
+
+    const result = await processBusinessCardImage(syntheticImage, "image/png");
+
+    expect(result.success).toBe(true);
+
+    // Same-request evidence: exactly one request, bound to the effective model.
+    expect(getGenerativeModelMock).toHaveBeenCalledTimes(1);
+    expect(getGenerativeModelMock).toHaveBeenCalledWith({
+      model: "gemini-4-hydrogen",
+    });
+    expect(generateContentMock).toHaveBeenCalledTimes(1);
+
+    const [generateRequest] = generateContentMock.mock.calls[0];
+    const parts = generateRequest.contents[0].parts;
+    expect(parts).toHaveLength(2);
+    expect(parts[0].inlineData).toEqual({
+      data: syntheticImage,
+      mimeType: "image/png",
+    });
+    expect(typeof parts[1].text).toBe("string");
+    expect(parts[1].text.length).toBeGreaterThan(0);
+  });
+
+  it("keeps optional fields blank when the OCR response omits them", async () => {
+    const { processBusinessCardImage } = await loadOcrService();
+    generateContentMock.mockResolvedValueOnce({
+      response: {
+        text: () =>
+          JSON.stringify({
+            lastName: "山田",
+            firstName: "太郎",
+          }),
+      },
+    });
+
+    const result = await processBusinessCardImage("base64-image", "image/png");
+
+    expect(result.success).toBe(true);
+    expect(result.contactInfo).toEqual({
+      lastName: "山田",
+      firstName: "太郎",
+      phoneticLastName: "",
+      phoneticFirstName: "",
+      company: "",
+      department: "",
+      title: "",
+      addresses: [],
+      email: "",
+      website: "",
+      phoneNumbers: [],
     });
   });
 
@@ -128,7 +188,7 @@ describe("processBusinessCardImage Gemini model selection", () => {
   });
 
   it.each([
-    "[GoogleGenerativeAI Error]: [429 Too Many Requests] You exceeded your current quota for model gemini-3.1-flash-lite-preview",
+    "[GoogleGenerativeAI Error]: [429 Too Many Requests] You exceeded your current quota for model gemini-4-hydrogen",
     "Candidate was blocked due to SAFETY. The model returned no content.",
     "[503 Service Unavailable] The model is overloaded. Please try again later.",
     "[401 Unauthorized] API key not valid. Please pass a valid API key.",

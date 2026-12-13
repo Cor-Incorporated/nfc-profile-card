@@ -68,7 +68,7 @@
 ### 📸 名刺スキャン機能
 
 - ✅ 名刺OCR機能（カメラで撮影するだけで連絡先を自動保存）
-- ✅ **Geminiモデルフォールバック** - primary: gemini-3.1-flash-lite-preview → fallback: gemini-2.5-flash
+- ✅ **Geminiモデルフォールバック** - primary: gemini-4-hydrogen → fallback: gemini-2.5-flash
 - ✅ **ミドルネーム対応** - OCR抽出データにmiddleNameフィールドを追加
 - ✅ 月間スキャン上限管理（Free: 10回、Pro: 無制限）
 - ✅ プロモーションコードによるProプランアップグレード
@@ -194,7 +194,7 @@ src/
 - **DnD**: @dnd-kit (ドラッグ&ドロップライブラリ)
 - **QRCode**: qr-code-styling (QRコード生成)
 - **Color Picker**: react-colorful
-- **OCR**: Google Gemini API (gemini-3.1-flash-lite-preview + gemini-2.5-flash フォールバック)
+- **OCR**: Google Gemini API (gemini-4-hydrogen + gemini-2.5-flash フォールバック)
 - **Analytics**: Vercel Analytics + カスタムサーバー側PV追跡API
 - **Hosting**: Vercel
 
