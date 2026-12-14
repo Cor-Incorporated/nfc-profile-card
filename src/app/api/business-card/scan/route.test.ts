@@ -27,7 +27,14 @@ jest.mock("next/server", () => {
     headers: MockHeaders;
     private rawBody: string;
 
-    constructor(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) {
+    constructor(
+      url: string,
+      init?: {
+        method?: string;
+        headers?: Record<string, string>;
+        body?: string;
+      },
+    ) {
       this.url = url;
       this.method = init?.method ?? "GET";
       this.headers = new MockHeaders(init?.headers);
