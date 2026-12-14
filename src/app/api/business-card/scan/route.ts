@@ -3,6 +3,7 @@ import {
   ERROR_MESSAGES,
 } from "@/lib/constants/error-messages";
 import { verifyIdToken } from "@/lib/firebase-admin";
+import { logOcrModelReceipt } from "@/lib/ocrModelReceipt";
 import { strictRateLimit } from "@/lib/rateLimit";
 import { processBusinessCardImage } from "@/services/business-card/ocrService";
 import { canScan } from "@/services/business-card/scanQuotaService.server";
@@ -11,6 +12,7 @@ import {
   BusinessCardScanRequest,
   BusinessCardScanResponse,
 } from "@/types/api";
+import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 // Configure API route settings
@@ -137,6 +139,14 @@ export async function POST(request: NextRequest) {
 
     console.log("✅ OCR processing succeeded");
     console.log("Processing time:", ocrResult.processingTime, "ms");
+
+    // Preview-only provider receipt: request correlation ID + selected vs
+    // provider-reported model. Server log only; response contract unchanged.
+    logOcrModelReceipt({
+      requestId: randomUUID(),
+      selectedModel: ocrResult.selectedModel,
+      providerReportedModel: ocrResult.reportedModel,
+    });
 
     const successResponse: BusinessCardScanResponse = {
       success: true,
