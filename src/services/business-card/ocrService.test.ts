@@ -132,6 +132,54 @@ describe("processBusinessCardImage Gemini model selection", () => {
     });
   });
 
+  it("falls back to the default gemini-2.5-flash when the default gemini-4-hydrogen is not found", async () => {
+    const { processBusinessCardImage } = await loadOcrService();
+    generateContentMock
+      .mockRejectedValueOnce(
+        new Error(
+          "[GoogleGenerativeAI Error]: [404 Not Found] models/gemini-4-hydrogen is not found for API version v1beta",
+        ),
+      )
+      .mockResolvedValueOnce(successfulGeminiResponse);
+
+    const result = await processBusinessCardImage("base64-image", "image/png");
+
+    expect(result.success).toBe(true);
+    expect(getGenerativeModelMock).toHaveBeenNthCalledWith(1, {
+      model: "gemini-4-hydrogen",
+    });
+    expect(getGenerativeModelMock).toHaveBeenNthCalledWith(2, {
+      model: "gemini-2.5-flash",
+    });
+    expect(result.selectedModel).toBe("gemini-2.5-flash");
+  });
+
+  it("reports selected and provider-reported models separately", async () => {
+    const { processBusinessCardImage } = await loadOcrService();
+    generateContentMock.mockResolvedValueOnce({
+      response: {
+        modelVersion: "gemini-2.5-flash",
+        text: () => JSON.stringify({ lastName: "山田", firstName: "太郎" }),
+      },
+    });
+
+    const result = await processBusinessCardImage("base64-image", "image/png");
+
+    expect(result.success).toBe(true);
+    expect(result.selectedModel).toBe("gemini-4-hydrogen");
+    expect(result.reportedModel).toBe("gemini-2.5-flash");
+  });
+
+  it("leaves reportedModel undefined when the provider omits it", async () => {
+    const { processBusinessCardImage } = await loadOcrService();
+
+    const result = await processBusinessCardImage("base64-image", "image/png");
+
+    expect(result.success).toBe(true);
+    expect(result.selectedModel).toBe("gemini-4-hydrogen");
+    expect(result.reportedModel).toBeUndefined();
+  });
+
   it("trims configured model names before calling Gemini", async () => {
     process.env.GEMINI_MODEL = " custom-primary ";
     const { processBusinessCardImage } = await loadOcrService();

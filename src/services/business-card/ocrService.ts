@@ -97,6 +97,10 @@ export interface OcrResult {
   contactInfo?: ContactInfo;
   processingTime: number;
   error?: string;
+  /** Model this service selected and sent the request with. */
+  selectedModel?: string;
+  /** Model the provider reports in the response, when present. Independent of selectedModel. */
+  reportedModel?: string;
 }
 
 function getPrimaryGeminiModel() {
@@ -121,6 +125,20 @@ function isModelAvailabilityError(error: unknown) {
   const modelMethodUnsupported = /\bis not supported for\b/i.test(message);
 
   return referencesModel && (modelNotFound || modelMethodUnsupported);
+}
+
+/**
+ * Read the provider-reported model from the raw response, when present.
+ * The SDK (0.24.x) does not type this field, so it is read defensively and
+ * stays undefined when the wire response omits it. Never conflate with the
+ * locally selected model.
+ */
+function extractReportedModel(response: unknown): string | undefined {
+  const raw = response as { modelVersion?: unknown; model?: unknown } | null;
+  const reported = raw?.modelVersion ?? raw?.model;
+  return typeof reported === "string" && reported.length > 0
+    ? reported
+    : undefined;
 }
 
 async function generateOcrContent(modelName: string, imagePart: Part) {
@@ -244,6 +262,7 @@ export async function processBusinessCardImage(
 
     const primaryModelName = getPrimaryGeminiModel();
     const fallbackModelName = getFallbackGeminiModel(primaryModelName);
+    let selectedModel = primaryModelName;
     let result: GenerateContentResult;
 
     try {
@@ -254,6 +273,7 @@ export async function processBusinessCardImage(
         throw primaryError;
       }
 
+      selectedModel = fallbackModelName;
       ocrLogger.warn(
         "Primary Gemini model failed; retrying with fallback model:",
         fallbackModelName,
@@ -278,6 +298,13 @@ export async function processBusinessCardImage(
     }
 
     const response = result.response;
+    const reportedModel = extractReportedModel(response);
+    ocrLogger.info(
+      "Gemini model evidence — selected:",
+      selectedModel,
+      "| provider-reported:",
+      reportedModel ?? "not-reported-by-sdk",
+    );
     let text: string;
     try {
       text = response.text();
@@ -452,6 +479,8 @@ export async function processBusinessCardImage(
       success: true,
       contactInfo,
       processingTime,
+      selectedModel,
+      reportedModel,
     };
   } catch (error) {
     const processingTime = Date.now() - startTime;
