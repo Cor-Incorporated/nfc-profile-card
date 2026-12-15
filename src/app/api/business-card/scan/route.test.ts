@@ -80,12 +80,26 @@ jest.mock("@/services/business-card/ocrService", () => ({
 const SYNTHETIC_IMAGE = "c3ludGhldGljLTF4MS1wbmctZml4dHVyZS1uby1jYXJkLWRhdGE=";
 const FIXED_TEST_UID = "fixed-test-uid";
 const RECEIPT_PREFIX = '{"event":"ocr_model_receipt"';
+const TELEMETRY_PREFIX = '{"event":"ocr_production_model_telemetry"';
 
-function receiptLines(logSpy: jest.SpyInstance): Record<string, string>[] {
+function structuredLogLines(
+  logSpy: jest.SpyInstance,
+  prefix: string,
+): Record<string, string>[] {
   return logSpy.mock.calls
     .map((call) => String(call[0]))
-    .filter((line) => line.startsWith(RECEIPT_PREFIX))
+    .filter((line) => line.startsWith(prefix))
     .map((line) => JSON.parse(line) as Record<string, string>);
+}
+
+function receiptLines(logSpy: jest.SpyInstance): Record<string, string>[] {
+  return structuredLogLines(logSpy, RECEIPT_PREFIX);
+}
+
+function productionTelemetryLines(
+  logSpy: jest.SpyInstance,
+): Record<string, string>[] {
+  return structuredLogLines(logSpy, TELEMETRY_PREFIX);
 }
 
 function makeRequest() {
@@ -180,6 +194,7 @@ describe("POST /api/business-card/scan OCR model receipt (offline mocks)", () =>
       "requestId",
       "selectedModel",
     ]);
+    expect(productionTelemetryLines(logSpy)).toHaveLength(0);
   });
 
   it("marks the provider-reported model explicitly unavailable when absent (preview)", async () => {
@@ -223,13 +238,59 @@ describe("POST /api/business-card/scan OCR model receipt (offline mocks)", () =>
     expect(receiptText).not.toContain("models/");
   });
 
-  it("does not emit the receipt on VERCEL_ENV=production", async () => {
+  it("emits production model telemetry (not preview receipt) on VERCEL_ENV=production", async () => {
     setEnv("production");
+    (processBusinessCardImage as jest.Mock).mockResolvedValue({
+      success: true,
+      contactInfo: {
+        lastName: "山田",
+        firstName: "太郎",
+      },
+      processingTime: 5,
+      selectedModel: "gemini-2.5-flash",
+      reportedModel: "gemini-2.5-flash",
+    });
 
     const response = await POST(makeRequest() as never);
 
     expect(response.status).toBe(200);
     expect(receiptLines(logSpy)).toHaveLength(0);
+
+    const telemetry = productionTelemetryLines(logSpy);
+    expect(telemetry).toHaveLength(1);
+    expect(telemetry[0].selectedModel).toBe("gemini-2.5-flash");
+    expect(telemetry[0].providerReportedModel).toBe("gemini-2.5-flash");
+    expect(Object.keys(telemetry[0]).sort()).toEqual([
+      "event",
+      "providerReportedModel",
+      "selectedModel",
+    ]);
+    const telemetryText = JSON.stringify(telemetry[0]);
+    expect(telemetryText).not.toContain(FIXED_TEST_UID);
+    expect(telemetryText).not.toContain(SYNTHETIC_IMAGE);
+    expect(telemetryText).not.toContain("山田");
+  });
+
+  it("redacts regex-valid but untrusted model ids in production telemetry", async () => {
+    setEnv("production");
+    const regexValidUntrusted = "gemini-9-unlisted-alias";
+    expect(regexValidUntrusted).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/);
+    (processBusinessCardImage as jest.Mock).mockResolvedValue({
+      success: true,
+      contactInfo: { lastName: "山田", firstName: "太郎" },
+      processingTime: 5,
+      selectedModel: regexValidUntrusted,
+      reportedModel: regexValidUntrusted,
+    });
+
+    await POST(makeRequest() as never);
+
+    const telemetry = productionTelemetryLines(logSpy);
+    expect(telemetry).toHaveLength(1);
+    expect(telemetry[0].selectedModel).toBe("untrusted-model-id");
+    expect(telemetry[0].providerReportedModel).toBe("untrusted-model-id");
+    const telemetryText = JSON.stringify(telemetry[0]);
+    expect(telemetryText).not.toContain(regexValidUntrusted);
   });
 
   it("does not emit the receipt when VERCEL_ENV is unset (local)", async () => {
@@ -239,6 +300,7 @@ describe("POST /api/business-card/scan OCR model receipt (offline mocks)", () =>
 
     expect(response.status).toBe(200);
     expect(receiptLines(logSpy)).toHaveLength(0);
+    expect(productionTelemetryLines(logSpy)).toHaveLength(0);
   });
 
   it("correlates each request with its own receipt request ID (preview)", async () => {

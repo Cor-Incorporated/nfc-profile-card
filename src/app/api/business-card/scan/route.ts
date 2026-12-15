@@ -3,7 +3,10 @@ import {
   ERROR_MESSAGES,
 } from "@/lib/constants/error-messages";
 import { verifyIdToken } from "@/lib/firebase-admin";
-import { logOcrModelReceipt } from "@/lib/ocrModelReceipt";
+import {
+  logOcrModelReceipt,
+  logOcrProductionModelTelemetry,
+} from "@/lib/ocrModelReceipt";
 import { strictRateLimit } from "@/lib/rateLimit";
 import { processBusinessCardImage } from "@/services/business-card/ocrService";
 import { canScan } from "@/services/business-card/scanQuotaService.server";
@@ -127,8 +130,12 @@ export async function POST(request: NextRequest) {
     const ocrResult = await processBusinessCardImage(image, mimeType);
 
     if (!ocrResult.success) {
-      console.error("❌ OCR processing failed");
-      console.error("OCR Error:", ocrResult.error);
+      console.error(
+        JSON.stringify({
+          event: "business_card_scan_ocr_failed",
+          processingTimeMs: ocrResult.processingTime,
+        }),
+      );
       const errorResponse: ApiErrorResponse = {
         success: false,
         error: ERROR_MESSAGES.IMAGE_PROCESSING_FAILED,
@@ -142,11 +149,15 @@ export async function POST(request: NextRequest) {
 
     // Preview-only provider receipt: request correlation ID + selected vs
     // provider-reported model. Server log only; response contract unchanged.
-    logOcrModelReceipt({
-      requestId: randomUUID(),
+    const modelObservability = {
       selectedModel: ocrResult.selectedModel,
       providerReportedModel: ocrResult.reportedModel,
+    };
+    logOcrModelReceipt({
+      requestId: randomUUID(),
+      ...modelObservability,
     });
+    logOcrProductionModelTelemetry(modelObservability);
 
     const successResponse: BusinessCardScanResponse = {
       success: true,
@@ -157,8 +168,12 @@ export async function POST(request: NextRequest) {
     console.log("=== API Response Success ===");
     return NextResponse.json(successResponse, { status: 200 });
   } catch (error) {
-    console.error("❌ Unexpected error in business card scan API");
-    console.error("Error:", error);
+    console.error(
+      JSON.stringify({
+        event: "business_card_scan_unexpected_error",
+        errorName: error instanceof Error ? error.name : "unknown",
+      }),
+    );
 
     const errorResponse: ApiErrorResponse = {
       success: false,
