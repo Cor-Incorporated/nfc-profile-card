@@ -5,6 +5,12 @@
 
 import { ERROR_MESSAGES } from "@/lib/constants/error-messages";
 import { ocrLogger } from "@/lib/logger";
+import {
+  OCR_LOG_EVENTS,
+  classifyOcrProcessingFailure,
+  logOcrStructuredEvent,
+  safeErrorName,
+} from "@/lib/ocrSafeLog";
 import { ContactInfo } from "@/types/business-card";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import type { GenerateContentResult, Part } from "@google/generative-ai";
@@ -14,7 +20,7 @@ import type { GenerateContentResult, Part } from "@google/generative-ai";
 // Actual validation happens at runtime in processBusinessCardImage
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 
-const DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite-preview";
+const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-2.5-flash";
 
 // Empty contact info template
@@ -97,6 +103,10 @@ export interface OcrResult {
   contactInfo?: ContactInfo;
   processingTime: number;
   error?: string;
+  /** Model this service selected and sent the request with. */
+  selectedModel?: string;
+  /** Model the provider reports in the response, when present. Independent of selectedModel. */
+  reportedModel?: string;
 }
 
 function getPrimaryGeminiModel() {
@@ -121,6 +131,20 @@ function isModelAvailabilityError(error: unknown) {
   const modelMethodUnsupported = /\bis not supported for\b/i.test(message);
 
   return referencesModel && (modelNotFound || modelMethodUnsupported);
+}
+
+/**
+ * Read the provider-reported model from the raw response, when present.
+ * The SDK (0.24.x) does not type this field, so it is read defensively and
+ * stays undefined when the wire response omits it. Never conflate with the
+ * locally selected model.
+ */
+function extractReportedModel(response: unknown): string | undefined {
+  const raw = response as { modelVersion?: unknown; model?: unknown } | null;
+  const reported = raw?.modelVersion ?? raw?.model;
+  return typeof reported === "string" && reported.length > 0
+    ? reported
+    : undefined;
 }
 
 async function generateOcrContent(modelName: string, imagePart: Part) {
@@ -244,6 +268,7 @@ export async function processBusinessCardImage(
 
     const primaryModelName = getPrimaryGeminiModel();
     const fallbackModelName = getFallbackGeminiModel(primaryModelName);
+    let selectedModel = primaryModelName;
     let result: GenerateContentResult;
 
     try {
@@ -254,6 +279,7 @@ export async function processBusinessCardImage(
         throw primaryError;
       }
 
+      selectedModel = fallbackModelName;
       ocrLogger.warn(
         "Primary Gemini model failed; retrying with fallback model:",
         fallbackModelName,
@@ -269,7 +295,6 @@ export async function processBusinessCardImage(
 
     if (!result || !result.response) {
       ocrLogger.error("❌ No response from Gemini API");
-      ocrLogger.error("Result object:", result);
       return {
         success: false,
         processingTime: Date.now() - startTime,
@@ -278,6 +303,13 @@ export async function processBusinessCardImage(
     }
 
     const response = result.response;
+    const reportedModel = extractReportedModel(response);
+    ocrLogger.info(
+      "Gemini model evidence — selected:",
+      selectedModel,
+      "| provider-reported:",
+      reportedModel ?? "not-reported-by-sdk",
+    );
     let text: string;
     try {
       text = response.text();
@@ -294,8 +326,9 @@ export async function processBusinessCardImage(
         };
       }
     } catch (textError) {
-      ocrLogger.error("❌ Error getting text from Gemini response:", textError);
-      ocrLogger.error("Response object:", response);
+      logOcrStructuredEvent(OCR_LOG_EVENTS.RESPONSE_TEXT_EXTRACT_FAILED, {
+        errorName: safeErrorName(textError),
+      });
       return {
         success: false,
         processingTime: Date.now() - startTime,
@@ -306,15 +339,7 @@ export async function processBusinessCardImage(
     // Calculate processing time
     const processingTime = Date.now() - startTime;
     ocrLogger.debug(`⏱️ OCR processing completed in ${processingTime}ms`);
-    ocrLogger.debug("=== Gemini Raw Response ===");
-    ocrLogger.debug("Response length:", text.length);
-    ocrLogger.debug("First 200 chars:", text.substring(0, 200));
-    ocrLogger.debug(
-      "Last 200 chars:",
-      text.substring(Math.max(0, text.length - 200)),
-    );
-    ocrLogger.debug("Full response:", text);
-    ocrLogger.debug("=== End Gemini Response ===");
+    ocrLogger.debug("Gemini response length (chars):", text.length);
 
     // Try to parse the JSON response
     let contactInfo: ContactInfo;
@@ -324,7 +349,7 @@ export async function processBusinessCardImage(
         ocrLogger.error(
           "❌ Gemini returned HTML instead of JSON (likely an error page)",
         );
-        ocrLogger.error("First 500 chars of HTML:", text.substring(0, 500));
+        ocrLogger.error("HTML response length (chars):", text.length);
         return {
           success: false,
           processingTime: Date.now() - startTime,
@@ -334,7 +359,10 @@ export async function processBusinessCardImage(
       }
 
       if (text.toLowerCase().includes("error") && !text.includes("{")) {
-        ocrLogger.error("❌ Gemini returned plain text error:", text);
+        ocrLogger.error(
+          "❌ Gemini returned plain text error (length chars):",
+          text.length,
+        );
         return {
           success: false,
           processingTime: Date.now() - startTime,
@@ -345,7 +373,7 @@ export async function processBusinessCardImage(
       // Check for common error patterns
       if (text.includes("Request En") || text.includes("Request Entity")) {
         ocrLogger.error("❌ Request Entity error detected");
-        ocrLogger.error("Response:", text);
+        ocrLogger.error("Response length (chars):", text.length);
         return {
           success: false,
           processingTime: Date.now() - startTime,
@@ -377,7 +405,7 @@ export async function processBusinessCardImage(
           ocrLogger.debug("✅ Extracted JSON from mixed content");
         } else {
           ocrLogger.error("❌ No valid JSON object found in response");
-          ocrLogger.error("Response content:", text.substring(0, 500));
+          ocrLogger.error("Response length (chars):", text.length);
           return {
             success: false,
             processingTime: Date.now() - startTime,
@@ -387,10 +415,7 @@ export async function processBusinessCardImage(
         }
       }
 
-      ocrLogger.debug(
-        "📝 Final JSON text:",
-        jsonText.substring(0, 200) + "...",
-      );
+      ocrLogger.debug("Final JSON candidate length (chars):", jsonText.length);
 
       // Parse JSON with detailed error handling
       let parsedJson;
@@ -398,8 +423,10 @@ export async function processBusinessCardImage(
         parsedJson = JSON.parse(jsonText);
         ocrLogger.debug("✅ JSON parsed successfully");
       } catch (parseError) {
-        ocrLogger.error("❌ JSON parse error:", parseError);
-        ocrLogger.error("Problematic JSON:", jsonText);
+        logOcrStructuredEvent(OCR_LOG_EVENTS.JSON_PARSE_FAILED, {
+          jsonCandidateLength: jsonText.length,
+          errorName: safeErrorName(parseError),
+        });
 
         // Try to fix common JSON issues
         try {
@@ -412,7 +439,10 @@ export async function processBusinessCardImage(
           parsedJson = JSON.parse(fixedJson);
           ocrLogger.debug("✅ JSON fixed and parsed successfully");
         } catch (fixError) {
-          ocrLogger.error("❌ JSON fix failed:", fixError);
+          logOcrStructuredEvent(OCR_LOG_EVENTS.JSON_REPAIR_FAILED, {
+            jsonCandidateLength: jsonText.length,
+            errorName: safeErrorName(fixError),
+          });
           return {
             success: false,
             processingTime: Date.now() - startTime,
@@ -428,16 +458,10 @@ export async function processBusinessCardImage(
         phoneNumbers: parsedJson.phoneNumbers || [],
         addresses: parsedJson.addresses || [],
       };
-    } catch (parseError) {
-      ocrLogger.error("❌ Failed to parse Gemini response as JSON");
-      ocrLogger.error("Parse error:", parseError);
-      ocrLogger.error("=== Raw text that failed to parse ===");
-      ocrLogger.error(text);
-      ocrLogger.error("=== End of failed text ===");
-
-      // Log the first 200 characters for quick debugging
-      ocrLogger.error("First 200 chars:", text.substring(0, 200));
-      ocrLogger.error("Text length:", text.length);
+    } catch {
+      logOcrStructuredEvent(OCR_LOG_EVENTS.JSON_PARSE_FAILED, {
+        responseLengthChars: text.length,
+      });
 
       // Return error with parsing failure details
       return {
@@ -452,18 +476,17 @@ export async function processBusinessCardImage(
       success: true,
       contactInfo,
       processingTime,
+      selectedModel,
+      reportedModel,
     };
   } catch (error) {
     const processingTime = Date.now() - startTime;
-    ocrLogger.error("❌ Error in OCR processing");
-    ocrLogger.error("Error object:", error);
 
     // More specific error messages
     let errorMessage: string = ERROR_MESSAGES.UNKNOWN_ERROR;
+    let failureCategory = "unknown";
     if (error instanceof Error) {
-      ocrLogger.error("Error name:", error.name);
-      ocrLogger.error("Error message:", error.message);
-      ocrLogger.error("Error stack:", error.stack);
+      failureCategory = classifyOcrProcessingFailure(error);
 
       if (
         error.message.includes("API key") ||
@@ -508,9 +531,11 @@ export async function processBusinessCardImage(
       }
     }
 
-    ocrLogger.info("=== OCR Processing Failed ===");
-    ocrLogger.info(`Processing time: ${processingTime}ms`);
-    ocrLogger.info(`Error message returned: ${errorMessage}`);
+    logOcrStructuredEvent(OCR_LOG_EVENTS.PROCESSING_FAILED, {
+      processingTimeMs: processingTime,
+      failureCategory,
+      errorName: error instanceof Error ? error.name : undefined,
+    });
 
     return {
       success: false,
