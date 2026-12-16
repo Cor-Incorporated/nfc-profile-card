@@ -211,7 +211,7 @@ test("the scanner flags a personal mailbox and ignores published or placeholder 
 test("the scanner flags a real phone number and ignores placeholder numbers", () => {
   const real = ["+49", "151", "00990011"].join("-");
   const uiSample = ["+1", "234", "567", "8900"].join("-");
-  const japaneseExample = ["+81", "90", "1234", "5678"].join("-");
+  const japaneseExample = ["+81", "11", "1234", "5678"].join("-");
   const nanpFictional = ["+1", "202", "555", "0148"].join("-");
   const bareId = "1234567890123";
 
