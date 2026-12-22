@@ -94,7 +94,7 @@ describe("processBusinessCardImage Gemini model selection", () => {
 
     expect(result.success).toBe(true);
     expect(getGenerativeModelMock).toHaveBeenCalledWith({
-      model: "gemini-4-hydrogen",
+      model: "gemini-helium",
     });
   });
 
@@ -113,7 +113,7 @@ describe("processBusinessCardImage Gemini model selection", () => {
     // Same-request evidence: exactly one request, bound to the effective model.
     expect(getGenerativeModelMock).toHaveBeenCalledTimes(1);
     expect(getGenerativeModelMock).toHaveBeenCalledWith({
-      model: "gemini-4-hydrogen",
+      model: "gemini-helium",
     });
     expect(generateContentMock).toHaveBeenCalledTimes(1);
 
@@ -158,12 +158,12 @@ describe("processBusinessCardImage Gemini model selection", () => {
     });
   });
 
-  it("falls back to the default gemini-2.5-flash when the default gemini-4-hydrogen is not found", async () => {
+  it("falls back to the default gemini-2.5-flash when the default gemini-helium is not found", async () => {
     const { processBusinessCardImage } = await loadOcrService();
     generateContentMock
       .mockRejectedValueOnce(
         new Error(
-          "[GoogleGenerativeAI Error]: [404 Not Found] models/gemini-4-hydrogen is not found for API version v1beta",
+          "[GoogleGenerativeAI Error]: [404 Not Found] models/gemini-helium is not found for API version v1beta",
         ),
       )
       .mockResolvedValueOnce(successfulGeminiResponse);
@@ -172,7 +172,7 @@ describe("processBusinessCardImage Gemini model selection", () => {
 
     expect(result.success).toBe(true);
     expect(getGenerativeModelMock).toHaveBeenNthCalledWith(1, {
-      model: "gemini-4-hydrogen",
+      model: "gemini-helium",
     });
     expect(getGenerativeModelMock).toHaveBeenNthCalledWith(2, {
       model: "gemini-2.5-flash",
@@ -192,7 +192,7 @@ describe("processBusinessCardImage Gemini model selection", () => {
     const result = await processBusinessCardImage("base64-image", "image/png");
 
     expect(result.success).toBe(true);
-    expect(result.selectedModel).toBe("gemini-4-hydrogen");
+    expect(result.selectedModel).toBe("gemini-helium");
     expect(result.reportedModel).toBe("gemini-2.5-flash");
   });
 
@@ -202,7 +202,7 @@ describe("processBusinessCardImage Gemini model selection", () => {
     const result = await processBusinessCardImage("base64-image", "image/png");
 
     expect(result.success).toBe(true);
-    expect(result.selectedModel).toBe("gemini-4-hydrogen");
+    expect(result.selectedModel).toBe("gemini-helium");
     expect(result.reportedModel).toBeUndefined();
   });
 
@@ -262,7 +262,7 @@ describe("processBusinessCardImage Gemini model selection", () => {
   });
 
   it.each([
-    "[GoogleGenerativeAI Error]: [429 Too Many Requests] You exceeded your current quota for model gemini-4-hydrogen",
+    "[GoogleGenerativeAI Error]: [429 Too Many Requests] You exceeded your current quota for model gemini-helium",
     "Candidate was blocked due to SAFETY. The model returned no content.",
     "[503 Service Unavailable] The model is overloaded. Please try again later.",
     "[401 Unauthorized] API key not valid. Please pass a valid API key.",
