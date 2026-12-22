@@ -151,8 +151,8 @@ describe("POST /api/business-card/scan OCR model receipt (offline mocks)", () =>
         phoneNumbers: [],
       },
       processingTime: 5,
-      selectedModel: "gemini-4-hydrogen",
-      reportedModel: "gemini-4-hydrogen",
+      selectedModel: "gemini-helium",
+      reportedModel: "gemini-helium",
     });
   });
 
@@ -180,8 +180,8 @@ describe("POST /api/business-card/scan OCR model receipt (offline mocks)", () =>
     expect(receipts[0].requestId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
-    expect(receipts[0].selectedModel).toBe("gemini-4-hydrogen");
-    expect(receipts[0].providerReportedModel).toBe("gemini-4-hydrogen");
+    expect(receipts[0].selectedModel).toBe("gemini-helium");
+    expect(receipts[0].providerReportedModel).toBe("gemini-helium");
 
     // Receipt carries no user, card, token, or error data.
     const receiptText = JSON.stringify(receipts[0]);
@@ -203,7 +203,7 @@ describe("POST /api/business-card/scan OCR model receipt (offline mocks)", () =>
       success: true,
       contactInfo: { lastName: "山田", firstName: "太郎" },
       processingTime: 5,
-      selectedModel: "gemini-4-hydrogen",
+      selectedModel: "gemini-helium",
       reportedModel: undefined,
     });
 
@@ -211,7 +211,7 @@ describe("POST /api/business-card/scan OCR model receipt (offline mocks)", () =>
 
     const receipts = receiptLines(logSpy);
     expect(receipts).toHaveLength(1);
-    expect(receipts[0].selectedModel).toBe("gemini-4-hydrogen");
+    expect(receipts[0].selectedModel).toBe("gemini-helium");
     expect(receipts[0].providerReportedModel).toBe("unavailable");
   });
 
@@ -222,7 +222,7 @@ describe("POST /api/business-card/scan OCR model receipt (offline mocks)", () =>
       success: true,
       contactInfo: { lastName: "山田", firstName: "太郎" },
       processingTime: 5,
-      selectedModel: "models/gemini-4-hydrogen",
+      selectedModel: "models/gemini-helium",
       reportedModel: hostileReported,
     });
 

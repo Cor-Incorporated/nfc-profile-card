@@ -3,7 +3,7 @@ import {contactOf} from './contact.mjs';
 // Bindings must be set on the private service only. Do not log request/response bodies.
 export function geminiProvider(env) {
   const key=env.GEMINI_API_KEY;
-  const primary=env.GEMINI_MODEL?.trim()||'gemini-4-hydrogen';
+  const primary=env.GEMINI_MODEL?.trim()||'gemini-helium';
   const fallback=env.GEMINI_FALLBACK_MODEL?.trim()||'gemini-2.5-flash';
   if(typeof key!=='string'||!key||/\s/.test(key)||![primary,fallback].every(m=>/^gemini-[a-z0-9.-]+$/.test(m)))
     return null;

@@ -21,7 +21,7 @@ const INVALID_FORMAT = "invalid-model-format";
 const UNTRUSTED_MODEL_ID = "untrusted-model-id";
 
 /** Matches {@link DEFAULT_GEMINI_MODEL} in ocrService. */
-const DEFAULT_PRIMARY_MODEL = "gemini-4-hydrogen";
+const DEFAULT_PRIMARY_MODEL = "gemini-helium";
 /** Matches {@link DEFAULT_GEMINI_FALLBACK_MODEL} in ocrService. */
 const DEFAULT_FALLBACK_MODEL = "gemini-2.5-flash";
 

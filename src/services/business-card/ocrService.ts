@@ -20,7 +20,7 @@ import type { GenerateContentResult, Part } from "@google/generative-ai";
 // Actual validation happens at runtime in processBusinessCardImage
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 
-const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
+const DEFAULT_GEMINI_MODEL = "gemini-helium";
 const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-2.5-flash";
 
 // Empty contact info template
